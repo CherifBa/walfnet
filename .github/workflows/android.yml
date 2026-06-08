@@ -1,0 +1,44 @@
+name: Compile mon APK Flutter
+
+on:
+  push:
+    branches:
+      - main
+      - master # Déclenche le build que ta branche s'appelle main ou master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Récupère le code de ton projet depuis GitHub
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      # 2. Installe l'environnement Java (nécessaire pour compiler du Android)
+      - name: Configuration de Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      # 3. Installe le framework Flutter sur le serveur de GitHub
+      - name: Configuration de Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      # 4. Télécharge tous tes packages (webview_flutter, http, xml, etc.)
+      - name: Installation des packages
+        run: flutter pub get
+
+      # 5. Compile l'application en un fichier APK ultra-optimisé (Release)
+      - name: Build de l'APK
+        run: flutter build apk --release
+
+      # 6. Met le fichier APK à ta disposition sur le site de GitHub
+      - name: Sauvegarde de l'APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
