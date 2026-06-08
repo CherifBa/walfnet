@@ -1,0 +1,40 @@
+name: Compile mon App iOS
+
+on:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout du code
+        uses: actions/checkout@v4
+
+      - name: Configuration de Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          architecture: x64
+
+      - name: Installation des packages
+        run: flutter pub get
+
+      - name: Build iOS (Sans Signature)
+        run: flutter build ios --no-codesign --release
+
+      - name: Zip de l'application
+        run: |
+          cd build/ios/iphoneos
+          mkdir Payload
+          ln -s ../Runner.app Payload/Runner.app
+          zip -r walfnet.ipa Payload
+
+      - name: Sauvegarde du fichier iOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-ios
+          path: build/ios/iphoneos/walfnet.ipa
