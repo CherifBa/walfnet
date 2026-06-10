@@ -125,7 +125,7 @@ class _YoutubePageState extends State<YoutubePage> {
               )
             : ListView.builder(
                 itemCount: _videos.length,
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(25),
                 physics: const AlwaysScrollableScrollPhysics(),
                 itemBuilder: (context, index) {
                   final video = _videos[index];

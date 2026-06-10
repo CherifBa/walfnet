@@ -12,11 +12,15 @@ class QuotidienPage extends StatefulWidget {
   State<QuotidienPage> createState() => _QuotidienPageState();
 }
 
-class _QuotidienPageState extends State<QuotidienPage> {
+class _QuotidienPageState extends State<QuotidienPage>
+    with AutomaticKeepAliveClientMixin {
   String? _localPdfPath;
   bool _isLoading = true;
   bool _hasError = false;
   String _errorMessage = "";
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -86,24 +90,34 @@ class _QuotidienPageState extends State<QuotidienPage> {
         if (pdfUrl != null) {
           debugPrint("URL du PDF trouvée : $pdfUrl");
 
-          final pdfResponse = await http.get(
-            Uri.parse(pdfUrl),
-            headers: headers,
-          );
+          final request = http.Request('GET', Uri.parse(pdfUrl));
+          request.headers.addAll(headers);
 
-          if (pdfResponse.statusCode == 200) {
+          final streamedResponse = await http.Client().send(request);
+
+          if (streamedResponse.statusCode == 200) {
             final dir = await getTemporaryDirectory();
             final file = File("${dir.path}/walf_journal.pdf");
 
-            await file.writeAsBytes(pdfResponse.bodyBytes);
+            if (await file.exists()) {
+              await file.delete();
+            }
 
-            setState(() {
-              _localPdfPath = file.path;
-              _isLoading = false;
+            final IOSink sink = file.openWrite();
+            await streamedResponse.stream.forEach((chunk) {
+              sink.add(chunk);
             });
+            await sink.close();
+
+            if (mounted) {
+              setState(() {
+                _localPdfPath = file.path;
+                _isLoading = false;
+              });
+            }
           } else {
             throw Exception(
-              "Le serveur de Walf a refusé le téléchargement du PDF (Erreur ${pdfResponse.statusCode}).",
+              "Le serveur de Walf a refusé le téléchargement du PDF (Erreur ${streamedResponse.statusCode}).",
             );
           }
         } else {
@@ -117,16 +131,20 @@ class _QuotidienPageState extends State<QuotidienPage> {
         );
       }
     } catch (e) {
-      setState(() {
-        _hasError = true;
-        _isLoading = false;
-        _errorMessage = e.toString().replaceAll("Exception:", "");
-      });
+      if (mounted) {
+        setState(() {
+          _hasError = true;
+          _isLoading = false;
+          _errorMessage = e.toString().replaceAll("Exception:", "");
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(

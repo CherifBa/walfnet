@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-//import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'screens/home_screen.dart';
 import 'themes/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  //Initialisation du service audio pour l'arrière-plan
+  await JustAudioBackground.init(
+    androidNotificationChannelId: 'com.walf.groupe.radio.channel',
+    androidNotificationChannelName: 'Walf FM Service',
+    androidNotificationOngoing: true,
+    androidShowNotificationBadge: true,
+  );
+
+  // Configuration des orientations d'écran autorisées
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -27,31 +36,7 @@ class MyApp extends StatelessWidget {
       title: 'Walfadjri',
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
-      home: const MainScreen(),
+      home: const HomeScreen(),
     );
   }
 }
-
-/*import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'screens/home_screen.dart';
-import 'themes/app_theme.dart';
-
-void main() {
-  runApp(const ProviderScope(child: MyApp()));
-}
-
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Walfnet',
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      home: const MainScreen(),
-    );
-  }
-}*/

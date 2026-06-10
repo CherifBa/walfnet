@@ -14,16 +14,17 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
 
   @override
-  State<MainScreen> createState() => _MainScreenState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _HomeScreenState extends State<HomeScreen> {
   int currentIndex = 0;
 
+  // On conserve la liste des pages intacte
   final List<Widget> pages = const [
     NewsPage(),
     TvPage(),
@@ -64,7 +65,7 @@ class _MainScreenState extends State<MainScreen> {
         ],
       ),
 
-      // menu lateral
+      // Menu latéral (Drawer)
       drawer: Drawer(
         child: Column(
           children: [
@@ -145,16 +146,18 @@ class _MainScreenState extends State<MainScreen> {
         ),
       ),
 
-      body: pages[currentIndex >= 6 ? 5 : currentIndex],
+      body: IndexedStack(
+        index: currentIndex >= 6 ? 5 : currentIndex,
+        children: pages,
+      ),
 
-      // Barre de navigation
       bottomNavigationBar: currentIndex < 5
           ? BottomNavigationBar(
               currentIndex: currentIndex,
               type: BottomNavigationBarType.fixed,
               selectedItemColor: const Color(0xFFD21C0F),
               unselectedItemColor: Colors.grey,
-              backgroundColor: isDark ? const Color(0xFF1E1E28) : Colors.white,
+              backgroundColor: isDark ? const Color(0xFF1E1E26) : Colors.white,
               onTap: (index) {
                 setState(() {
                   currentIndex = index;
