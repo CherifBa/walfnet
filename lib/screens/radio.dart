@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart'; // 🚀 AJOUT
-import 'package:url_launcher/url_launcher.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:xml/xml.dart' as xml;
+import 'package:youtube_player_flutter/youtube_player_flutter.dart'; // 🚀 AJOUT
 
 class RadioPage extends StatefulWidget {
   const RadioPage({super.key});
@@ -14,7 +14,6 @@ class RadioPage extends StatefulWidget {
   State<RadioPage> createState() => _RadioPageState();
 }
 
-//AutomaticKeepAliveClientMixin évite que la page radio se recharge quand on change d'onglet
 class _RadioPageState extends State<RadioPage>
     with AutomaticKeepAliveClientMixin {
   final _player = AudioPlayer();
@@ -32,6 +31,12 @@ class _RadioPageState extends State<RadioPage>
   ];
 
   int _selectedPlaylistIndex = 0;
+
+  // 🚀 VARIABLES POUR LA GESTION DU LECTEUR YOUTUBE EN SUPERPOSITION
+  String? _currentVideoId;
+  String? _currentVideoTitle;
+  bool _isShowingPlayerPage = false;
+  bool _wasRadioPlayingBeforeVideo = false; // Mémorise si la radio tournait
 
   @override
   bool get wantKeepAlive => true;
@@ -156,7 +161,6 @@ class _RadioPageState extends State<RadioPage>
       if (_isPlaying) {
         await _player.pause();
       } else {
-        // Optionnel : réinitialise la source uniquement si elle a été coupée du réseau
         if (_player.audioSource == null) {
           await _initRadio();
         }
@@ -170,203 +174,366 @@ class _RadioPageState extends State<RadioPage>
     }
   }
 
+  void _playVideo(String videoId, String title) async {
+    _wasRadioPlayingBeforeVideo =
+        _isPlaying; // On retient si la radio était active
+
+    if (_isPlaying) {
+      await _player.pause(); // Coupe le son du direct radio immédiatement
+    }
+
+    setState(() {
+      _currentVideoId = videoId;
+      _currentVideoTitle = title;
+      _isShowingPlayerPage = true;
+    });
+  }
+
+  void _closeVideo() {
+    setState(() {
+      _isShowingPlayerPage = false;
+    });
+
+    if (_wasRadioPlayingBeforeVideo) {
+      _player.play();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF111116) : Colors.white,
-      body: SafeArea(
-        child: Column(
+    return PopScope(
+      canPop: !_isShowingPlayerPage,
+      onPopInvokedWithResult: (didPop, result) {
+        if (_isShowingPlayerPage) {
+          _closeVideo();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: isDark ? const Color(0xFF111116) : Colors.white,
+        body: Stack(
           children: [
-            const SizedBox(height: 10),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Container(
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E1E26) : Colors.grey[50],
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: _togglePlay,
-                      child: Container(
-                        width: 50,
-                        height: 50,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.red,
-                        ),
-                        child: Icon(
-                          _isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
+            SafeArea(
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1E1E26)
+                            : Colors.grey[50],
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        children: [
+                          GestureDetector(
+                            onTap: _togglePlay,
+                            child: Container(
+                              width: 50,
+                              height: 50,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.red,
+                              ),
+                              child: Icon(
+                                _isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 20),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _isPlaying ? "EN DIRECT" : "RADIO ARRÊTÉE",
+                                  style: TextStyle(
+                                    color: _isPlaying
+                                        ? Colors.red
+                                        : Colors.grey,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 1,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _isPlaying
+                                      ? "La voix de ceux qui n'ont pas de voix"
+                                      : "Cliquez pour écouter",
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? Colors.white60
+                                        : Colors.black54,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_isPlaying)
+                            const LiveWaveIndicator()
+                          else
+                            Row(
+                              children: List.generate(
+                                4,
+                                (index) => Container(
+                                  width: 3.5,
+                                  height: 4,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 20),
-                    Expanded(
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1E1E26)
+                            : Colors.grey[100],
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(35),
+                        ),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            _isPlaying ? "EN DIRECT" : "RADIO ARRÊTÉE",
-                            style: TextStyle(
-                              color: _isPlaying ? Colors.red : Colors.grey,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1,
+                          const SizedBox(height: 25),
+                          SizedBox(
+                            height: 38,
+                            child: ListView.builder(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                              physics: const BouncingScrollPhysics(),
+                              itemCount: _playlists.length,
+                              itemBuilder: (context, index) {
+                                final isSelected =
+                                    index == _selectedPlaylistIndex;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 10),
+                                  child: ChoiceChip(
+                                    label: Text(_playlists[index]['name']!),
+                                    selected: isSelected,
+                                    selectedColor: Colors.red,
+                                    labelStyle: TextStyle(
+                                      color: isSelected
+                                          ? Colors.white
+                                          : (isDark
+                                                ? Colors.white70
+                                                : Colors.black87),
+                                      fontSize: 12,
+                                      fontWeight: isSelected
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                    ),
+                                    backgroundColor: isDark
+                                        ? Colors.grey[900]
+                                        : Colors.white,
+                                    checkmarkColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(20),
+                                      side: BorderSide(
+                                        color: isSelected
+                                            ? Colors.red
+                                            : (isDark
+                                                  ? Colors.grey[800]!
+                                                  : Colors.grey[300]!),
+                                      ),
+                                    ),
+                                    onSelected: (selected) {
+                                      if (selected) {
+                                        setState(() {
+                                          _selectedPlaylistIndex = index;
+                                        });
+                                        _fetchYoutubePlaylistRSS(
+                                          _playlists[index]['id']!,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                );
+                              },
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _isPlaying
-                                ? "La voix de ceux qui n'ont pas de voix"
-                                : "Cliquez pour écouter",
-                            style: TextStyle(
-                              color: isDark ? Colors.white60 : Colors.black54,
-                              fontSize: 11,
-                            ),
+
+                          const SizedBox(height: 20),
+
+                          Expanded(
+                            child: _isLoadingPlaylist
+                                ? const Center(
+                                    child: CircularProgressIndicator(
+                                      color: Colors.red,
+                                    ),
+                                  )
+                                : _hasPlaylistError
+                                ? const Center(
+                                    child: Text(
+                                      "Impossible de charger les vidéos.",
+                                    ),
+                                  )
+                                : ListView.builder(
+                                    physics: const BouncingScrollPhysics(),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 20,
+                                    ),
+                                    itemCount: _videos.length,
+                                    itemBuilder: (context, index) {
+                                      final video = _videos[index];
+                                      return PlaylistCard(
+                                        title: video['title'] ?? '',
+                                        imageUrl: video['image'] ?? '',
+                                        videoId: video['id'] ?? '',
+                                        // 🚀 ON PASSE L'ACTION DE LECTURE MODIFIÉE ICI
+                                        onTap: () => _playVideo(
+                                          video['id']!,
+                                          video['title']!,
+                                        ),
+                                      );
+                                    },
+                                  ),
                           ),
                         ],
                       ),
                     ),
-                    if (_isPlaying)
-                      const LiveWaveIndicator()
-                    else
-                      Row(
-                        children: List.generate(
-                          4,
-                          (index) => Container(
-                            width: 3.5,
-                            height: 4,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.grey,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            Expanded(
-              child: Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1E1E26) : Colors.grey[100],
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(35),
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 25),
-
-                    SizedBox(
-                      height: 38,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        physics: const BouncingScrollPhysics(),
-                        itemCount: _playlists.length,
-                        itemBuilder: (context, index) {
-                          final isSelected = index == _selectedPlaylistIndex;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 10),
-                            child: ChoiceChip(
-                              label: Text(_playlists[index]['name']!),
-                              selected: isSelected,
-                              selectedColor: Colors.red,
-                              labelStyle: TextStyle(
-                                color: isSelected
-                                    ? Colors.white
-                                    : (isDark
-                                          ? Colors.white70
-                                          : Colors.black87),
-                                fontSize: 12,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                              backgroundColor: isDark
-                                  ? Colors.grey[900]
-                                  : Colors.white,
-                              checkmarkColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                                side: BorderSide(
-                                  color: isSelected
-                                      ? Colors.red
-                                      : (isDark
-                                            ? Colors.grey[800]!
-                                            : Colors.grey[300]!),
-                                ),
-                              ),
-                              onSelected: (selected) {
-                                if (selected) {
-                                  setState(() {
-                                    _selectedPlaylistIndex = index;
-                                  });
-                                  _fetchYoutubePlaylistRSS(
-                                    _playlists[index]['id']!,
-                                  );
-                                }
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    Expanded(
-                      child: _isLoadingPlaylist
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: Colors.red,
-                              ),
-                            )
-                          : _hasPlaylistError
-                          ? const Center(
-                              child: Text("Impossible de charger les vidéos."),
-                            )
-                          : ListView.builder(
-                              physics: const BouncingScrollPhysics(),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              itemCount: _videos.length,
-                              itemBuilder: (context, index) {
-                                final video = _videos[index];
-                                return PlaylistCard(
-                                  title: video['title'] ?? '',
-                                  imageUrl: video['image'] ?? '',
-                                  videoId: video['id'] ?? '',
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
+                ],
               ),
             ),
+
+            // ---------------- PAGE 2 : NOUVELLE PAGE PLEIN ÉCRAN SUPERPOSÉE ----------------
+            if (_isShowingPlayerPage && _currentVideoId != null)
+              Positioned.fill(
+                child: _InternalRadioVideoPlayerScreen(
+                  videoId: _currentVideoId!,
+                  title: _currentVideoTitle ?? "",
+                  onClose: _closeVideo,
+                ),
+              ),
           ],
         ),
       ),
+    );
+  }
+}
+
+// 🍿 LE LECTEUR PLEIN ÉCRAN EN SUPERPOSITION POUR LES REPLAYS DE LA RADIO
+class _InternalRadioVideoPlayerScreen extends StatefulWidget {
+  final String videoId;
+  final String title;
+  final VoidCallback onClose;
+
+  const _InternalRadioVideoPlayerScreen({
+    required this.videoId,
+    required this.title,
+    required this.onClose,
+  });
+
+  @override
+  State<_InternalRadioVideoPlayerScreen> createState() =>
+      _InternalRadioVideoPlayerScreenState();
+}
+
+class _InternalRadioVideoPlayerScreenState
+    extends State<_InternalRadioVideoPlayerScreen> {
+  late YoutubePlayerController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = YoutubePlayerController(
+      initialVideoId: widget.videoId,
+      flags: const YoutubePlayerFlags(
+        autoPlay: true,
+        mute: false,
+        disableDragSeek: false,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return YoutubePlayerBuilder(
+      onEnterFullScreen: () {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      },
+      onExitFullScreen: () {
+        SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.manual,
+          overlays: SystemUiOverlay.values,
+        );
+        SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+      },
+      player: YoutubePlayer(
+        controller: _controller,
+        showVideoProgressIndicator: true,
+        progressIndicatorColor: const Color(0xFFD21C0F),
+      ),
+      builder: (context, player) {
+        return Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            title: Text(
+              widget.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            ),
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () {
+                if (_controller.value.isFullScreen) {
+                  _controller.toggleFullScreenMode();
+                } else {
+                  widget.onClose();
+                }
+              },
+            ),
+          ),
+          body: Center(
+            child: AspectRatio(aspectRatio: 16 / 9, child: player),
+          ),
+        );
+      },
     );
   }
 }
@@ -448,27 +615,23 @@ class PlaylistCard extends StatelessWidget {
   final String title;
   final String imageUrl;
   final String videoId;
+  final VoidCallback onTap; // 🚀 AJOUT
 
   const PlaylistCard({
     super.key,
     required this.title,
     required this.imageUrl,
     required this.videoId,
+    required this.onTap, // 🚀 AJOUT
   });
-
-  Future<void> _openVideo() async {
-    final Uri url = Uri.parse("https://www.youtube.com/watch?v=$videoId");
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url, mode: LaunchMode.externalApplication);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return GestureDetector(
-      onTap: _openVideo,
+      onTap:
+          onTap, // 🚀 Modifié pour utiliser la fonction interne au lieu de url_launcher
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 16, top: 5),
