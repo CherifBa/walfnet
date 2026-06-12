@@ -65,11 +65,11 @@ class _TvPageState extends State<TvPage> {
         'playlistId': 'PL0OucuwDrrkJoWaD60PyrU4BuyoPKt_DA',
       },
       {
-        'name': 'Saf Sape',
+        'name': 'Matinale+',
         'start': 10 * 60 + 0,
         'end': 12 * 60 + 30,
-        'jours': [1, 2, 3, 4],
-        'playlistId': 'PL0OucuwDrrkLuURotfEtVJaH6v1Kux42o',
+        'jours': [1, 2, 3, 4, 5],
+        'playlistId': 'PL0OucuwDrrkJH2Q6kNlSK_YT3fSAoUZ6D',
       },
       {
         'name': 'JT Walf',
@@ -273,9 +273,9 @@ class _TvPageState extends State<TvPage> {
     }
   }
 
-  // 🚀 ACTION : Lance le replay, coupe le direct TV et ouvre la page YouTube
+  // Lance le replay, coupe le direct TV et ouvre la page YouTube
   void _playVideo(String videoId, String title) {
-    // On demande à la WebView d'arrêter la lecture vidéo/audio du direct
+    // On demande à la WebView d'arrêter la lecture vidéo du direct
     _webController.loadRequest(Uri.parse("about:blank"));
 
     setState(() {
@@ -285,7 +285,7 @@ class _TvPageState extends State<TvPage> {
     });
   }
 
-  // 🚀 ACTION : Ferme le lecteur YouTube et relance le direct TV
+  // Ferme le lecteur YouTube et relance le direct TV
   void _closeVideo() {
     setState(() {
       _isShowingPlayerPage = false;
@@ -309,7 +309,7 @@ class _TvPageState extends State<TvPage> {
         backgroundColor: isDark ? const Color(0xFF111116) : Colors.white,
         body: Stack(
           children: [
-            // ---------------- INTERFACE PRINCIPALE TV ----------------
+            // Interface principale TV
             SafeArea(
               child: Column(
                 children: [
@@ -405,7 +405,7 @@ class _TvPageState extends State<TvPage> {
               ),
             ),
 
-            // ---------------- NOUVELLE PAGE PLEIN ÉCRAN SUPERPOSÉE ----------------
+            // Page superposée
             if (_isShowingPlayerPage && _currentVideoId != null)
               Positioned.fill(
                 child: _InternalVideoPlayerScreen(
@@ -421,7 +421,7 @@ class _TvPageState extends State<TvPage> {
   }
 }
 
-// 🍿 LE LECTEUR PLEIN ÉCRAN DÉDIÉ (Inspiré de l'exemple YouTube)
+// Le lecteur plein écran
 class _InternalVideoPlayerScreen extends StatefulWidget {
   final String videoId;
   final String title;

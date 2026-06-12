@@ -20,11 +20,11 @@ class NewsService {
     return [
       {"id": 0, "name": "À LA UNE", "slug": "actualites"},
       {"id": 0, "name": "POLITIQUE", "slug": "politique"},
-      {"id": 0, "name": "SPORT", "slug": "sport"},
       {"id": 0, "name": "SOCIÉTÉ", "slug": "societe"},
-      {"id": 0, "name": "INTERNATIONAL", "slug": "international"},
+      {"id": 0, "name": "SPORT", "slug": "sport"},
       {"id": 0, "name": "PEOPLE & CULTURE", "slug": "people"},
       {"id": 0, "name": "ÉCONOMIE", "slug": "economie"},
+      {"id": 0, "name": "INTERNATIONAL", "slug": "international"},
     ];
   }
 
@@ -41,13 +41,11 @@ class NewsService {
 
       // Si les articles sont déjà en cache, on les renvoie TOUT DE SUITE
       if (_articlesCache.containsKey(cacheKey)) {
-        debugPrint(
-          "💡 [CACHE] Articles chargés depuis la mémoire pour : $cacheKey",
-        );
+        debugPrint("Articles chargés depuis la mémoire pour : $cacheKey");
         return _articlesCache[cacheKey]!;
       }
 
-      debugPrint("🌐 [RÉSEAU] Appel API pour : $cacheKey");
+      debugPrint("Appel API pour : $cacheKey");
       String endpoint;
 
       if (slug == 'actualites') {
@@ -100,14 +98,14 @@ class NewsService {
       }
       return [];
     } catch (e) {
-      debugPrint("❌ Erreur dans fetchArticlesByDomain : $e");
+      debugPrint("Erreur dans fetchArticlesByDomain : $e");
       return [];
     }
   }
 
-  // Méthode utile pour vider le cache (ex: Swipe to Refresh)
+  // Méthode utile pour vider le cache (Refresh)
   void clearCache() {
     _articlesCache.clear();
-    debugPrint("🧹 Cache des articles entièrement vidé");
+    debugPrint("Cache des articles entièrement vidé");
   }
 }

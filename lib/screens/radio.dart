@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:xml/xml.dart' as xml;
-import 'package:youtube_player_flutter/youtube_player_flutter.dart'; // 🚀 AJOUT
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 
 class RadioPage extends StatefulWidget {
   const RadioPage({super.key});
@@ -27,12 +27,12 @@ class _RadioPageState extends State<RadioPage>
     {'name': 'Diométe', 'id': 'PL0OucuwDrrkIlfSwK_XNlc9GSPpC3oddw'},
     {'name': 'Képar Gui', 'id': 'PL0OucuwDrrkKYyrgYt27H0f1kT6Ow7ZSP'},
     {'name': 'Wax Sa Xalat', 'id': 'PL0OucuwDrrkIs08vMKYLQdgwUyTs0CvUt'},
-    {'name': 'Walf Aurore', 'id': 'PL0OucuwDrrkIISNeRkNEo1u34qYqmS1ca'},
+    {'name': 'Walf Aurore', 'id': 'PLCPGba8FfGDE6vZ7pyCmLBPA-4K2s6kOp'},
   ];
 
   int _selectedPlaylistIndex = 0;
 
-  // 🚀 VARIABLES POUR LA GESTION DU LECTEUR YOUTUBE EN SUPERPOSITION
+  // VARIABLES POUR LA GESTION DU LECTEUR YOUTUBE EN SUPERPOSITION
   String? _currentVideoId;
   String? _currentVideoTitle;
   bool _isShowingPlayerPage = false;
@@ -410,7 +410,6 @@ class _RadioPageState extends State<RadioPage>
                                         title: video['title'] ?? '',
                                         imageUrl: video['image'] ?? '',
                                         videoId: video['id'] ?? '',
-                                        // 🚀 ON PASSE L'ACTION DE LECTURE MODIFIÉE ICI
                                         onTap: () => _playVideo(
                                           video['id']!,
                                           video['title']!,
@@ -427,7 +426,7 @@ class _RadioPageState extends State<RadioPage>
               ),
             ),
 
-            // ---------------- PAGE 2 : NOUVELLE PAGE PLEIN ÉCRAN SUPERPOSÉE ----------------
+            // NOUVELLE PAGE PLEIN ÉCRAN SUPERPOSÉE
             if (_isShowingPlayerPage && _currentVideoId != null)
               Positioned.fill(
                 child: _InternalRadioVideoPlayerScreen(
@@ -443,7 +442,7 @@ class _RadioPageState extends State<RadioPage>
   }
 }
 
-// 🍿 LE LECTEUR PLEIN ÉCRAN EN SUPERPOSITION POUR LES REPLAYS DE LA RADIO
+// LE LECTEUR PLEIN ÉCRAN EN SUPERPOSITION POUR LES REPLAYS DE LA RADIO
 class _InternalRadioVideoPlayerScreen extends StatefulWidget {
   final String videoId;
   final String title;
@@ -615,14 +614,14 @@ class PlaylistCard extends StatelessWidget {
   final String title;
   final String imageUrl;
   final String videoId;
-  final VoidCallback onTap; // 🚀 AJOUT
+  final VoidCallback onTap;
 
   const PlaylistCard({
     super.key,
     required this.title,
     required this.imageUrl,
     required this.videoId,
-    required this.onTap, // 🚀 AJOUT
+    required this.onTap,
   });
 
   @override
@@ -631,7 +630,7 @@ class PlaylistCard extends StatelessWidget {
 
     return GestureDetector(
       onTap:
-          onTap, // 🚀 Modifié pour utiliser la fonction interne au lieu de url_launcher
+          onTap, // Modifié pour utiliser la fonction interne au lieu de url_launcher
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 16, top: 5),

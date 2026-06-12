@@ -5,14 +5,14 @@ import 'radio.dart';
 import 'tv.dart';
 import 'youtube.dart';
 
-class AboutPage extends StatelessWidget {
+/*class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     return const Center(child: Text('À propos de Walfadjri'));
   }
-}
+}*/
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -24,14 +24,13 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int currentIndex = 0;
 
-  // On conserve la liste des pages intacte
   final List<Widget> pages = const [
     NewsPage(),
     TvPage(),
     RadioPage(),
     QuotidienPage(),
     YoutubePage(),
-    AboutPage(),
+    //AboutPage(),
   ];
 
   @override
@@ -55,17 +54,17 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
-        actions: [
+        /*actions: [
           IconButton(
             icon: const Icon(Icons.search),
             onPressed: () {
-              // TODO: Ouvrir la barre de recherche globale
+              // Ouvrir la barre de recherche globale
             },
           ),
-        ],
+        ],*/
       ),
 
-      // Menu latéral (Drawer)
+      // Menu latéral
       drawer: Drawer(
         child: Column(
           children: [
@@ -168,7 +167,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: Icon(Icons.article),
                   label: 'News',
                 ),
-                BottomNavigationBarItem(icon: Icon(Icons.tv), label: 'TV'),
+                BottomNavigationBarItem(
+                  icon: Icon(Icons.tv),
+                  label: 'Replay TV',
+                ),
                 BottomNavigationBarItem(
                   icon: Icon(Icons.radio),
                   label: 'Radio',
