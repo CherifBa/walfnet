@@ -144,9 +144,16 @@ class _TvPageState extends State<TvPage> {
       {
         'name': 'Fatwa',
         'start': 10 * 60 + 0,
-        'end': 12 * 60 + 30,
+        'end': 11 * 60 + 0,
         'jours': [5],
         'playlistId': 'PL0OucuwDrrkJUY04BQjrYCt-dJ5KltT7s',
+      },
+      {
+        'name': 'Tente yii',
+        'start': 11 * 60 + 0,
+        'end': 13 * 60 + 0,
+        'jours': [5],
+        'playlistId': 'PL0OucuwDrrkKHAfDtTVjkM2Oy8FtsuwNj',
       },
       {
         'name': 'Pencoo',
