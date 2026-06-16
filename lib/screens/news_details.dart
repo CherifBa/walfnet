@@ -128,7 +128,11 @@ class ArticleDetailPage extends StatelessWidget {
                                   ),
                                 )
                               : Html(
-                                  data: article.content,
+                                  data: article.content
+                                      .replaceAll('’', "'")
+                                      .replaceAll('‘', "'")
+                                      .replaceAll('&rsquo;', "'")
+                                      .replaceAll('&#8217;', "'"),
                                   style: {
                                     "p": Style(
                                       fontSize: FontSize(16),

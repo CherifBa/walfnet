@@ -224,7 +224,9 @@ class _NewsTabContentState extends State<NewsTabContent>
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(
                 child: CircularProgressIndicator.adaptive(
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.red),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    Color.fromARGB(255, 190, 182, 182),
+                  ),
                 ),
               ),
             );
@@ -309,7 +311,10 @@ class _NewsTabContentState extends State<NewsTabContent>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    article.excerpt.replaceAll(RegExp(r'<[^>]*>|&[^;]+;'), ''),
+                    article.excerpt
+                        .replaceAll(RegExp(r'<[^>]*>|&[^;]+;'), '')
+                        .replaceAll('’', "'")
+                        .replaceAll('‘', "'"),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
