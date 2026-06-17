@@ -3,9 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'screens/home_screen.dart';
 import 'themes/app_theme.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await dotenv.load(fileName: ".github/assets/walf.env");
 
   //Initialisation du service audio pour l'arrière-plan
   await JustAudioBackground.init(

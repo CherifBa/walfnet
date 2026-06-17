@@ -5,8 +5,8 @@ import 'radio.dart';
 import 'tv.dart';
 import 'youtube.dart';
 
-/*class AboutPage extends StatelessWidget {
-  const AboutPage({super.key});
+/*class ProposPage extends StatelessWidget {
+  const ProposPage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +30,7 @@ class _HomeScreenState extends State<HomeScreen> {
     RadioPage(),
     QuotidienPage(),
     YoutubePage(),
-    //AboutPage(),
+    //ProposPage(),
   ];
 
   @override
@@ -54,14 +54,6 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
-        /*actions: [
-          IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: () {
-              // Ouvrir la barre de recherche globale
-            },
-          ),
-        ],*/
       ),
 
       // Menu latéral
