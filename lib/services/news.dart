@@ -13,7 +13,6 @@ class NewsService {
 
   final Map<String, int> _categoryCache = {};
 
-  // Cache pour stocker les listes d'articles déjà chargés
   final Map<String, List<Article>> _articlesCache = {};
 
   Future<List<Map<String, dynamic>>> fetchDomains() async {
@@ -36,10 +35,8 @@ class NewsService {
     try {
       String slug = domain['slug'] ?? '';
 
-      // Générer une clé unique pour cette page de cette catégorie
       final String cacheKey = "${slug}_$page";
 
-      // Si les articles sont déjà en cache, on les renvoie TOUT DE SUITE
       if (_articlesCache.containsKey(cacheKey)) {
         debugPrint("Articles chargés depuis la mémoire pour : $cacheKey");
         return _articlesCache[cacheKey]!;
@@ -70,7 +67,6 @@ class NewsService {
           }
         }
 
-        // Construction de l'endpoint final paginé
         if (dynamicId != null) {
           endpoint =
               "$baseUrl/posts?categories=$dynamicId&page=$page&per_page=$perPage&_embed=true";
@@ -83,13 +79,11 @@ class NewsService {
       final response = await http.get(Uri.parse(endpoint));
 
       if (response.statusCode == 200) {
-        // on délègue ce travail lourd à notre fonction globale via 'compute'.
         List<Article> articles = await compute(
           _decodeAndParseArticles,
           response.body,
         );
 
-        // Sauvegarder les articles récupérés dans le cache avant de les renvoyer
         if (articles.isNotEmpty) {
           _articlesCache[cacheKey] = articles;
         }
@@ -103,7 +97,6 @@ class NewsService {
     }
   }
 
-  // Méthode utile pour vider le cache (Refresh)
   void clearCache() {
     _articlesCache.clear();
     debugPrint("Cache des articles entièrement vidé");

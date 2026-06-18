@@ -5,6 +5,7 @@ class Article {
   final String imageUrl;
   final String date;
   final String categoryName;
+  final String link;
 
   Article({
     required this.title,
@@ -13,11 +14,14 @@ class Article {
     required this.imageUrl,
     required this.date,
     required this.categoryName,
+    required this.link,
   });
 
   factory Article.fromJson(Map<String, dynamic> json) {
     String titleClean = json['title']['rendered'] ?? '';
     String excerptClean = json['excerpt']['rendered'] ?? '';
+
+    String articleLink = json['link'] ?? '';
 
     String img = '';
     if (json['_embedded'] != null &&
@@ -38,6 +42,7 @@ class Article {
         catName = categoriesList[1]['name'] ?? catName;
       }
     }
+
     String formattedDate = '';
     if (json['date'] != null) {
       final parsedDate = DateTime.tryParse(json['date']);
@@ -46,6 +51,7 @@ class Article {
             "${parsedDate.day}/${parsedDate.month}/${parsedDate.year}";
       }
     }
+
     return Article(
       title: titleClean,
       excerpt: excerptClean,
@@ -53,6 +59,7 @@ class Article {
       imageUrl: img,
       date: formattedDate,
       categoryName: catName.toUpperCase(),
+      link: articleLink,
     );
   }
 }
