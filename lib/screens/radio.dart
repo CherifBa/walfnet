@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:xml/xml.dart' as xml;
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class RadioPage extends StatefulWidget {
   const RadioPage({super.key});
@@ -73,10 +74,18 @@ class _RadioPageState extends State<RadioPage>
   }
 
   Future<void> _initRadio() async {
+    final String radioUrl = dotenv.env['WALF_RADIO_URL'] ?? "";
+
+    if (radioUrl.isEmpty) {
+      debugPrint(
+        "Erreur : WALF_RADIO_URL n'est pas défini dans le fichier .env",
+      );
+      return;
+    }
     try {
       await _player.setAudioSource(
         AudioSource.uri(
-          Uri.parse("http://10gb1.acangroup.org:1980/walffm"),
+          Uri.parse(radioUrl),
           tag: MediaItem(
             id: 'walffm_stream',
             album: "Walf Groupe",
@@ -175,11 +184,10 @@ class _RadioPageState extends State<RadioPage>
   }
 
   void _playVideo(String videoId, String title) async {
-    _wasRadioPlayingBeforeVideo =
-        _isPlaying; // On retient si la radio était active
+    _wasRadioPlayingBeforeVideo = _isPlaying;
 
     if (_isPlaying) {
-      await _player.pause(); // Coupe le son du direct radio immédiatement
+      await _player.pause();
     }
 
     setState(() {
@@ -426,7 +434,6 @@ class _RadioPageState extends State<RadioPage>
               ),
             ),
 
-            // NOUVELLE PAGE PLEIN ÉCRAN SUPERPOSÉE
             if (_isShowingPlayerPage && _currentVideoId != null)
               Positioned.fill(
                 child: _InternalRadioVideoPlayerScreen(

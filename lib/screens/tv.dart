@@ -1,10 +1,13 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart' as xml;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 import 'youtube_video.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
@@ -26,36 +29,79 @@ class _TvPageState extends State<TvPage> {
   bool _isLoadingProgrammes = true;
   bool _isLoadingVideos = false;
 
-  // Gestion du lecteur de Replay YouTube
   YoutubePlayerController? _youtubeController;
   bool _isPlayingReplay = false;
   String? _currentVideoTitle;
 
   bool _isLandscapeOpened = false;
+  bool _isPageVisible = false;
+
+  String get _userAgent {
+    if (Platform.isIOS) {
+      return 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
+    }
+    return 'Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36';
+  }
 
   @override
   void initState() {
     super.initState();
 
-    // 1. Initialisation des paramètres selon la plateforme (iOS vs Android)
     late final PlatformWebViewControllerCreationParams params;
-
     if (WebViewPlatform.instance is WebKitWebViewPlatform) {
       params = WebKitWebViewControllerCreationParams(
-        allowsInlineMediaPlayback:
-            true, // Force iOS à lire la vidéo DANS la page
+        allowsInlineMediaPlayback: true,
       );
     } else {
       params = const PlatformWebViewControllerCreationParams();
     }
 
-    // 2. Création du contrôleur avec les paramètres injectés au démarrage
-    _webController = WebViewController.fromPlatformCreationParams(params)
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFFBFBFD))
-      ..loadRequest(Uri.parse(_tvUrl));
+    _webController = WebViewController.fromPlatformCreationParams(params);
+    _webController.setJavaScriptMode(JavaScriptMode.unrestricted);
+    _webController.setUserAgent(_userAgent);
+    _webController.setBackgroundColor(Colors.black);
 
+    if (_webController.platform is AndroidWebViewController) {
+      (_webController.platform as AndroidWebViewController)
+          .setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    _webController.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (String url) {
+          // On ne force l'auto-play que si l'utilisateur regarde actuellement cet écran
+          if (_isPageVisible) {
+            _forceAutoPlay(_webController);
+          }
+        },
+      ),
+    );
+
+    // IMPORTANT : On supprime le loadRequest d'ici pour ne pas charger en arrière-plan
     _setupDynamicProgramming();
+  }
+
+  void _forceAutoPlay(WebViewController controller) {
+    controller.runJavaScript('''
+      function tryPlay() {
+        var video = document.querySelector('video');
+        if (video) {
+          video.muted = false;
+          var playPromise = video.play();
+          if (playPromise !== undefined) {
+            playPromise.catch(function(error) {
+              video.muted = true;
+              video.play();
+            });
+          }
+        }
+        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
+        if (playBtn) playBtn.click();
+      }
+      tryPlay();
+      setTimeout(tryPlay, 1000);
+      setTimeout(tryPlay, 2500);
+    ''');
   }
 
   @override
@@ -69,7 +115,6 @@ class _TvPageState extends State<TvPage> {
     super.dispose();
   }
 
-  // Se déclenche au clic sur un replay : Coupe la TV et charge YouTube au même endroit
   void _playVideo(String videoId, String title) {
     _webController.loadRequest(Uri.parse("about:blank"));
 
@@ -92,10 +137,11 @@ class _TvPageState extends State<TvPage> {
     });
   }
 
-  // Ferme le replay et recharge le flux Webview de la TV en direct
   void _closeVideo() {
     _youtubeController?.pause();
-    _webController.loadRequest(Uri.parse(_tvUrl));
+    if (_isPageVisible) {
+      _webController.loadRequest(Uri.parse(_tvUrl));
+    }
     setState(() {
       _isPlayingReplay = false;
       _currentVideoTitle = null;
@@ -110,12 +156,15 @@ class _TvPageState extends State<TvPage> {
 
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
-        builder: (context) => _DirectTvFullScreen(tvUrl: _tvUrl),
+        builder: (context) =>
+            _DirectTvFullScreen(tvUrl: _tvUrl, userAgent: _userAgent),
       ),
     );
 
     _isLandscapeOpened = false;
-    _webController.loadRequest(Uri.parse(_tvUrl));
+    if (_isPageVisible) {
+      _webController.loadRequest(Uri.parse(_tvUrl));
+    }
   }
 
   void _setupDynamicProgramming() {
@@ -350,166 +399,197 @@ class _TvPageState extends State<TvPage> {
     final isLandscape =
         MediaQuery.of(context).orientation == Orientation.landscape;
 
-    if (isLandscape && !_isLandscapeOpened && !_isPlayingReplay) {
+    if (isLandscape &&
+        !_isLandscapeOpened &&
+        !_isPlayingReplay &&
+        _isPageVisible) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _openLandscapeFullScreen();
       });
     }
 
-    return PopScope(
-      canPop: !_isPlayingReplay,
-      onPopInvokedWithResult: (didPop, result) {
-        if (_isPlayingReplay) {
-          _closeVideo();
+    // ON ENVELOPPE TOUT DANS LE VISIBILITYDETECTOR
+    return VisibilityDetector(
+      key: const Key('tv-page-visibility-key'),
+      onVisibilityChanged: (visibilityInfo) {
+        final visiblePercentage = visibilityInfo.visibleFraction * 100;
+
+        if (visiblePercentage > 50) {
+          // L'écran TV devient visible à plus de 50%
+          if (!_isPageVisible) {
+            _isPageVisible = true;
+            if (!_isPlayingReplay) {
+              _webController.loadRequest(Uri.parse(_tvUrl));
+            } else {
+              _youtubeController?.play();
+            }
+          }
+        } else {
+          // L'utilisateur a changé d'onglet / quitté la page TV
+          if (_isPageVisible) {
+            _isPageVisible = false;
+            _webController.loadRequest(
+              Uri.parse("about:blank"),
+            ); // Coupe le flux TV immédiatement
+            _youtubeController
+                ?.pause(); // Coupe le replay si un replay tournait
+          }
         }
       },
-      child: Container(
-        color: isDark ? const Color(0xFF111116) : Colors.white,
-        child: SafeArea(
-          child: Column(
-            children: [
-              // LECTEUR UNIQUE (WebView du Direct OU Player YouTube Replay alternativement)
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: _isPlayingReplay && _youtubeController != null
-                    ? YoutubePlayerBuilder(
-                        player: YoutubePlayer(
-                          controller: _youtubeController!,
-                          showVideoProgressIndicator: true,
-                          progressIndicatorColor: const Color(0xFFD21C0F),
-                        ),
-                        builder: (context, player) => player,
-                      )
-                    : WebViewWidget(controller: _webController),
-              ),
-
-              // Bandeau de contrôle si un Replay YouTube est actif
-              if (_isPlayingReplay)
-                Container(
-                  // CORRIGÉ : Utilisation de .withValues au lieu de .withOpacity
-                  color: Colors.red.withValues(alpha: 0.1),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.play_circle_fill,
-                        color: Color(0xFFD21C0F),
-                        size: 18,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _currentVideoTitle ?? "",
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                            color: isDark ? Colors.white : Colors.black87,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _closeVideo,
-                        child: const Text(
-                          "Retour au Direct",
-                          style: TextStyle(
-                            color: Color(0xFFD21C0F),
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
+      child: PopScope(
+        canPop: !_isPlayingReplay,
+        onPopInvokedWithResult: (didPop, result) {
+          if (_isPlayingReplay) {
+            _closeVideo();
+          }
+        },
+        child: Container(
+          color: isDark ? const Color(0xFF111116) : Colors.white,
+          child: SafeArea(
+            child: Column(
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    color: Colors.black,
+                    child: _isPlayingReplay && _youtubeController != null
+                        ? YoutubePlayerBuilder(
+                            player: YoutubePlayer(
+                              controller: _youtubeController!,
+                              showVideoProgressIndicator: true,
+                              progressIndicatorColor: const Color(0xFFD21C0F),
+                            ),
+                            builder: (context, player) => player,
+                          )
+                        : WebViewWidget(controller: _webController),
                   ),
                 ),
 
-              const SizedBox(height: 15),
-
-              // Liste Horizontale des Catégories de Programmes
-              if (!_isLoadingProgrammes)
-                SizedBox(
-                  height: 38,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    physics: const BouncingScrollPhysics(),
-                    itemCount: _programmesDuJour.length,
-                    itemBuilder: (context, index) {
-                      final isSelected = index == _selectedProgrammeIndex;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 10),
-                        child: ChoiceChip(
-                          label: Text(_programmesDuJour[index]['name']!),
-                          selected: isSelected,
-                          selectedColor: Colors.red,
-                          labelStyle: TextStyle(
-                            color: isSelected
-                                ? Colors.white
-                                : (isDark ? Colors.white70 : Colors.black87),
-                            fontSize: 12,
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                          ),
-                          backgroundColor: isDark
-                              ? const Color(0xFF1E1E26)
-                              : Colors.grey[200],
-                          checkmarkColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                            side: BorderSide(
-                              color: isSelected
-                                  ? Colors.red
-                                  : (isDark
-                                        ? Colors.grey[800]!
-                                        : Colors.grey[300]!),
+                if (_isPlayingReplay)
+                  Container(
+                    color: Colors.red,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.play_circle_fill,
+                          color: Color(0xFFD21C0F),
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _currentVideoTitle ?? "",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: isDark ? Colors.white : Colors.black87,
                             ),
                           ),
-                          onSelected: (selected) {
-                            if (selected) {
-                              setState(() {
-                                _selectedProgrammeIndex = index;
-                              });
-                              _fetchPlaylistVideos(
-                                _programmesDuJour[index]['playlistId'],
-                              );
-                            }
+                        ),
+                        TextButton(
+                          onPressed: _closeVideo,
+                          child: const Text(
+                            "Retour au Direct",
+                            style: TextStyle(
+                              color: Color(0xFFD21C0F),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                const SizedBox(height: 15),
+
+                if (!_isLoadingProgrammes)
+                  SizedBox(
+                    height: 38,
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: _programmesDuJour.length,
+                      itemBuilder: (context, index) {
+                        final isSelected = index == _selectedProgrammeIndex;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: ChoiceChip(
+                            label: Text(_programmesDuJour[index]['name']!),
+                            selected: isSelected,
+                            selectedColor: Colors.red,
+                            labelStyle: TextStyle(
+                              color: isSelected
+                                  ? Colors.white
+                                  : (isDark ? Colors.white70 : Colors.black87),
+                              fontSize: 12,
+                              fontWeight: isSelected
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                            backgroundColor: isDark
+                                ? const Color(0xFF1E1E26)
+                                : Colors.grey[200],
+                            checkmarkColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                              side: BorderSide(
+                                color: isSelected
+                                    ? Colors.red
+                                    : (isDark
+                                          ? Colors.grey[800]!
+                                          : Colors.grey[300]!),
+                              ),
+                            ),
+                            onSelected: (selected) {
+                              if (selected) {
+                                setState(() {
+                                  _selectedProgrammeIndex = index;
+                                });
+                                _fetchPlaylistVideos(
+                                  _programmesDuJour[index]['playlistId'],
+                                );
+                              }
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+
+                const SizedBox(height: 15),
+
+                Expanded(
+                  child: _isLoadingVideos
+                      ? const Center(
+                          child: CircularProgressIndicator(color: Colors.red),
+                        )
+                      : _videos.isEmpty
+                      ? const Center(child: Text("Aucun replay disponible"))
+                      : ListView.builder(
+                          physics: const BouncingScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          itemCount: _videos.length,
+                          itemBuilder: (context, index) {
+                            final video = _videos[index];
+                            return TvPlaylistCard(
+                              title: video.title,
+                              imageUrl: video.thumbnailUrl,
+                              onTap: () =>
+                                  _playVideo(video.videoId, video.title),
+                            );
                           },
                         ),
-                      );
-                    },
-                  ),
                 ),
-
-              const SizedBox(height: 15),
-
-              // Liste des Replays Vidéos en dessous
-              Expanded(
-                child: _isLoadingVideos
-                    ? const Center(
-                        child: CircularProgressIndicator(color: Colors.red),
-                      )
-                    : _videos.isEmpty
-                    ? const Center(child: Text("Aucun replay disponible"))
-                    : ListView.builder(
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        itemCount: _videos.length,
-                        itemBuilder: (context, index) {
-                          final video = _videos[index];
-                          return TvPlaylistCard(
-                            title: video.title,
-                            imageUrl: video.thumbnailUrl,
-                            onTap: () => _playVideo(video.videoId, video.title),
-                          );
-                        },
-                      ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -519,7 +599,8 @@ class _TvPageState extends State<TvPage> {
 
 class _DirectTvFullScreen extends StatefulWidget {
   final String tvUrl;
-  const _DirectTvFullScreen({required this.tvUrl});
+  final String userAgent;
+  const _DirectTvFullScreen({required this.tvUrl, required this.userAgent});
 
   @override
   State<_DirectTvFullScreen> createState() => _DirectTvFullScreenState();
@@ -537,21 +618,54 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
       DeviceOrientation.landscapeRight,
     ]);
 
-    _fullScreenController = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.black)
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onPageFinished: (String url) {
-            _fullScreenController.runJavaScript('''
-              var style = document.createElement('style');
-              style.innerHTML = 'video, iframe, object, embed { width: 100vw !important; height: 100vh !important; position: fixed !important; top: 0 !important; left: 0 !important; z-index: 999999 !important; }';
-              document.head.appendChild(style);
-            ''');
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse(widget.tvUrl));
+    _fullScreenController = WebViewController();
+    _fullScreenController.setJavaScriptMode(JavaScriptMode.unrestricted);
+    _fullScreenController.setUserAgent(widget.userAgent);
+    _fullScreenController.setBackgroundColor(Colors.black);
+
+    if (_fullScreenController.platform is AndroidWebViewController) {
+      (_fullScreenController.platform as AndroidWebViewController)
+          .setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    _fullScreenController.setNavigationDelegate(
+      NavigationDelegate(
+        onPageFinished: (String url) {
+          _fullScreenController.runJavaScript('''
+            var style = document.createElement('style');
+            style.innerHTML = 'video, iframe, object, embed { width: 100vw !important; height: 100vh !important; position: fixed !important; top: 0 !important; left: 0 !important; z-index: 999999 !important; }';
+            document.head.appendChild(style);
+          ''');
+
+          _forceAutoPlayFullScreen();
+        },
+      ),
+    );
+
+    _fullScreenController.loadRequest(Uri.parse(widget.tvUrl));
+  }
+
+  void _forceAutoPlayFullScreen() {
+    _fullScreenController.runJavaScript('''
+      function tryPlay() {
+        var video = document.querySelector('video');
+        if (video) {
+          video.muted = false;
+          var playPromise = video.play();
+          if (playPromise !== undefined) {
+            playPromise.catch(function() {
+              video.muted = true;
+              video.play();
+            });
+          }
+        }
+        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
+        if (playBtn) playBtn.click();
+      }
+      tryPlay();
+      setTimeout(tryPlay, 800);
+      setTimeout(tryPlay, 2000);
+    ''');
   }
 
   @override
