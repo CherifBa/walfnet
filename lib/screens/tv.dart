@@ -84,9 +84,13 @@ class _TvPageState extends State<TvPage> {
   void _forceAutoPlay(WebViewController controller) {
     controller.runJavaScript('''
       function tryPlay() {
-        var video = document.querySelector('video');
-        if (video) {
+        // 1. FORCER LE PLAYSINLINE POUR IOS SUR TOUTES LES VIDÉOS
+        var videos = document.querySelectorAll('video');
+        videos.forEach(function(video) {
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('webkit-playsinline', 'true');
           video.muted = false;
+          
           var playPromise = video.play();
           if (playPromise !== undefined) {
             playPromise.catch(function(error) {
@@ -94,7 +98,15 @@ class _TvPageState extends State<TvPage> {
               video.play();
             });
           }
-        }
+        });
+
+        // 2. FORCER SUR LES IFRAMES AUSSI
+        var iframes = document.querySelectorAll('iframe');
+        iframes.forEach(function(iframe) {
+          iframe.setAttribute('playsinline', 'true');
+          iframe.setAttribute('webkit-playsinline', 'true');
+        });
+
         var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
         if (playBtn) playBtn.click();
       }
