@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -18,11 +19,12 @@ class TvPage extends StatefulWidget {
   State<TvPage> createState() => _TvPageState();
 }
 
-class _TvPageState extends State<TvPage> {
+class _TvPageState extends State<TvPage> with WidgetsBindingObserver {
   late final WebViewController _webController;
   final String _tvUrl = dotenv.env['WALF_TV_URL'] ?? "";
 
   final ScrollController _programmesScrollController = ScrollController();
+  Timer? _grilleTimer;
 
   List<Map<String, dynamic>> _programmesDuJour = [];
   List<YoutubeVideo> _videos = [];
@@ -38,6 +40,9 @@ class _TvPageState extends State<TvPage> {
   bool _isLandscapeOpened = false;
   bool _isPageVisible = false;
 
+  // État du lecteur en direct (Play / Pause)
+  bool _isLivePlaying = true;
+
   String get _userAgent {
     if (Platform.isIOS) {
       return 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1';
@@ -48,6 +53,7 @@ class _TvPageState extends State<TvPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     late final PlatformWebViewControllerCreationParams params;
     if (WebViewPlatform.instance is WebKitWebViewPlatform) {
@@ -73,79 +79,28 @@ class _TvPageState extends State<TvPage> {
         onPageFinished: (String url) {
           if (_isPageVisible) {
             _forceAutoPlay(_webController);
+            setState(() => _isLivePlaying = true);
           }
         },
       ),
     );
 
     _setupDynamicProgramming();
-  }
 
-  void _forceAutoPlay(WebViewController controller) {
-    controller.runJavaScript('''
-      function tryPlay() {
-        var videos = document.querySelectorAll('video');
-        videos.forEach(function(video) {
-          video.setAttribute('playsinline', 'true');
-          video.setAttribute('webkit-playsinline', 'true');
-          video.muted = false;
-          
-          var playPromise = video.play();
-          if (playPromise !== undefined) {
-            playPromise.catch(function(error) {
-              video.muted = true;
-              video.play();
-            });
-          }
-        });
-
-        var iframes = document.querySelectorAll('iframe');
-        iframes.forEach(function(iframe) {
-          iframe.setAttribute('playsinline', 'true');
-          iframe.setAttribute('webkit-playsinline', 'true');
-        });
-
-        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
-        if (playBtn) { playBtn.click(); }
+    _grilleTimer = Timer.periodic(const Duration(seconds: 60), (timer) {
+      if (mounted && _isPageVisible && !_isPlayingReplay) {
+        _checkAndUpdateCurrentProgramme();
       }
-      tryPlay();
-      setTimeout(tryPlay, 1000);
-      setTimeout(tryPlay, 2500);
-    ''');
-  }
-
-  void _scrollToSelectedProgramme(int index) {
-    if (!_programmesScrollController.hasClients || _programmesDuJour.isEmpty) {
-      return;
-    }
-
-    const double itemWidth = 120.0;
-    final double screenWidth = MediaQuery.of(context).size.width;
-    final double targetOffset =
-        (index * itemWidth) - (screenWidth / 2) + (itemWidth / 2);
-
-    final double maxScroll =
-        _programmesScrollController.position.maxScrollExtent;
-    final double safeOffset = targetOffset.clamp(0.0, maxScroll);
-
-    _programmesScrollController.animateTo(
-      safeOffset,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeInOut,
-    );
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _grilleTimer?.cancel();
     _programmesScrollController.dispose();
     _youtubeController?.dispose();
-    // Libération totale de la rotation pour le reste de l'application
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.manual,
       overlays: SystemUiOverlay.values,
@@ -153,37 +108,20 @@ class _TvPageState extends State<TvPage> {
     super.dispose();
   }
 
-  void _playVideo(String videoId, String title) {
-    _webController.loadRequest(Uri.parse("about:blank"));
-
-    if (_youtubeController == null) {
-      _youtubeController = YoutubePlayerController(
-        initialVideoId: videoId,
-        flags: const YoutubePlayerFlags(
-          autoPlay: true,
-          mute: false,
-          disableDragSeek: false,
-        ),
-      );
-    } else {
-      _youtubeController!.load(videoId);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _webController.loadRequest(Uri.parse("about:blank"));
+      _youtubeController?.pause();
+    } else if (state == AppLifecycleState.resumed && _isPageVisible) {
+      if (!_isPlayingReplay) {
+        _webController.loadRequest(Uri.parse(_tvUrl));
+        setState(() => _isLivePlaying = true);
+      } else {
+        _youtubeController?.play();
+      }
     }
-
-    setState(() {
-      _isPlayingReplay = true;
-      _currentVideoTitle = title;
-    });
-  }
-
-  void _closeVideo() {
-    _youtubeController?.pause();
-    if (_isPageVisible) {
-      _webController.loadRequest(Uri.parse(_tvUrl));
-    }
-    setState(() {
-      _isPlayingReplay = false;
-      _currentVideoTitle = null;
-    });
   }
 
   void _setupDynamicProgramming() {
@@ -360,7 +298,6 @@ class _TvPageState extends State<TvPage> {
 
       if (_programmesDuJour.isNotEmpty) {
         _fetchPlaylistVideos(_programmesDuJour[indexEnCours]['playlistId']);
-
         WidgetsBinding.instance.addPostFrameCallback((_) {
           Future.delayed(const Duration(milliseconds: 400), () {
             _scrollToSelectedProgramme(indexEnCours);
@@ -368,6 +305,172 @@ class _TvPageState extends State<TvPage> {
         });
       }
     }
+  }
+
+  void _checkAndUpdateCurrentProgramme() {
+    if (_programmesDuJour.isEmpty) {
+      return;
+    }
+
+    final maintenant = DateTime.now().toUtc();
+    final minutesActuelles = (maintenant.hour * 60) + maintenant.minute;
+
+    int nouvelIndex = 0;
+    for (int i = 0; i < _programmesDuJour.length; i++) {
+      final prog = _programmesDuJour[i];
+      if (minutesActuelles >= (prog['start'] as int) &&
+          minutesActuelles < (prog['end'] as int)) {
+        nouvelIndex = i;
+        break;
+      }
+    }
+
+    if (nouvelIndex != _selectedProgrammeIndex) {
+      setState(() {
+        _selectedProgrammeIndex = nouvelIndex;
+      });
+      _fetchPlaylistVideos(_programmesDuJour[nouvelIndex]['playlistId']);
+      _scrollToSelectedProgramme(nouvelIndex);
+    }
+  }
+
+  void _forceAutoPlay(WebViewController controller) {
+    controller.runJavaScript('''
+      function tryPlay() {
+        var videos = document.querySelectorAll('video');
+        videos.forEach(function(video) {
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('webkit-playsinline', 'true');
+          video.muted = false;
+          var playPromise = video.play();
+          if (playPromise !== undefined) {
+            playPromise.catch(function() {
+              video.muted = true;
+              video.play();
+            });
+          }
+        });
+        var iframes = document.querySelectorAll('iframe');
+        iframes.forEach(function(iframe) {
+          iframe.setAttribute('playsinline', 'true');
+          iframe.setAttribute('webkit-playsinline', 'true');
+        });
+        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
+        if (playBtn) {
+          playBtn.click();
+        }
+      }
+      tryPlay();
+      setTimeout(tryPlay, 1000);
+      setTimeout(tryPlay, 2500);
+    ''');
+  }
+
+  void _toggleLivePlayPause() {
+    setState(() {
+      _isLivePlaying = !_isLivePlaying;
+    });
+
+    if (_isLivePlaying) {
+      _webController.runJavaScript('''
+        var videos = document.querySelectorAll('video');
+        videos.forEach(function(video) { video.play(); });
+        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
+        if (playBtn && playBtn.classList.contains('vjs-paused')) { playBtn.click(); }
+      ''');
+    } else {
+      _webController.runJavaScript('''
+        var videos = document.querySelectorAll('video');
+        videos.forEach(function(video) { video.pause(); });
+        var pauseBtn = document.querySelector('.vjs-play-control, [aria-label="Pause"]');
+        if (pauseBtn && !pauseBtn.classList.contains('vjs-paused')) { pauseBtn.click(); }
+      ''');
+    }
+  }
+
+  // Permet de basculer manuellement en mode plein écran paysage
+  void _openManualFullScreen() async {
+    if (_isLandscapeOpened) return;
+
+    setState(() {
+      _isLandscapeOpened = true;
+    });
+
+    await _webController.loadRequest(Uri.parse("about:blank"));
+
+    // Correction linter : Utilisation de 'mounted' natif au lieu de 'context.mounted'
+    if (!mounted) return;
+
+    await Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (context) =>
+            _DirectTvFullScreen(tvUrl: _tvUrl, userAgent: _userAgent),
+      ),
+    );
+
+    await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+
+    if (mounted) {
+      setState(() => _isLandscapeOpened = false);
+    }
+
+    if (_isPageVisible && !_isPlayingReplay) {
+      _webController.loadRequest(Uri.parse(_tvUrl));
+      setState(() => _isLivePlaying = true);
+    }
+  }
+
+  void _scrollToSelectedProgramme(int index) {
+    if (!_programmesScrollController.hasClients || _programmesDuJour.isEmpty) {
+      return;
+    }
+
+    const double itemWidth = 120.0;
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double targetOffset =
+        (index * itemWidth) - (screenWidth / 2) + (itemWidth / 2);
+    final double maxScroll =
+        _programmesScrollController.position.maxScrollExtent;
+
+    _programmesScrollController.animateTo(
+      targetOffset.clamp(0.0, maxScroll),
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  void _playVideo(String videoId, String title) {
+    _webController.loadRequest(Uri.parse("about:blank"));
+
+    if (_youtubeController == null) {
+      _youtubeController = YoutubePlayerController(
+        initialVideoId: videoId,
+        flags: const YoutubePlayerFlags(
+          autoPlay: true,
+          mute: false,
+          disableDragSeek: false,
+        ),
+      );
+    } else {
+      _youtubeController!.load(videoId);
+    }
+
+    setState(() {
+      _isPlayingReplay = true;
+      _currentVideoTitle = title;
+    });
+  }
+
+  void _closeVideo() {
+    _youtubeController?.pause();
+    if (_isPageVisible) {
+      _webController.loadRequest(Uri.parse(_tvUrl));
+      setState(() => _isLivePlaying = true);
+    }
+    setState(() {
+      _isPlayingReplay = false;
+      _currentVideoTitle = null;
+    });
   }
 
   Future<void> _fetchPlaylistVideos(String playlistId) async {
@@ -429,42 +532,44 @@ class _TvPageState extends State<TvPage> {
       key: const Key('tv-page-visibility-key'),
       onVisibilityChanged: (visibilityInfo) {
         final visiblePercentage = visibilityInfo.visibleFraction * 100;
-        if (visiblePercentage > 50) {
+
+        if (visiblePercentage < 10) {
+          if (_isPageVisible) {
+            setState(() => _isPageVisible = false);
+            _webController.loadRequest(Uri.parse("about:blank"));
+            _youtubeController?.pause();
+          }
+        } else if (visiblePercentage > 80) {
           if (!_isPageVisible) {
-            _isPageVisible = true;
+            setState(() => _isPageVisible = true);
             if (!_isPlayingReplay) {
               _webController.loadRequest(Uri.parse(_tvUrl));
+              setState(() => _isLivePlaying = true);
             } else {
               _youtubeController?.play();
             }
-          }
-        } else {
-          if (_isPageVisible) {
-            _isPageVisible = false;
-            _webController.loadRequest(Uri.parse("about:blank"));
-            _youtubeController?.pause();
           }
         }
       },
       child: OrientationBuilder(
         builder: (context, orientation) {
+          if (!_isPageVisible) {
+            return Scaffold(
+              backgroundColor: isDark ? const Color(0xFF111116) : Colors.white,
+              body: const SizedBox.shrink(),
+            );
+          }
+
           if (orientation == Orientation.landscape &&
               !_isLandscapeOpened &&
-              !_isPlayingReplay &&
-              _isPageVisible) {
+              !_isPlayingReplay) {
             _isLandscapeOpened = true;
-
-            SystemChrome.setPreferredOrientations([
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]);
 
             WidgetsBinding.instance.addPostFrameCallback((_) async {
               await _webController.loadRequest(Uri.parse("about:blank"));
 
-              if (!context.mounted) {
-                return;
-              }
+              // Correction linter : Utilisation de 'mounted' natif au lieu de 'context.mounted'
+              if (!mounted) return;
 
               await Navigator.of(context, rootNavigator: true).push(
                 MaterialPageRoute(
@@ -473,22 +578,17 @@ class _TvPageState extends State<TvPage> {
                 ),
               );
 
-              // REINITIALISATION ET LIBÉRATION TOTALE DES CAPTEURS POUR ÉVITER LE BLOCAGE
               await SystemChrome.setPreferredOrientations([
                 DeviceOrientation.portraitUp,
-                DeviceOrientation.portraitDown,
-                DeviceOrientation.landscapeLeft,
-                DeviceOrientation.landscapeRight,
               ]);
 
               if (mounted) {
-                setState(() {
-                  _isLandscapeOpened = false;
-                });
+                setState(() => _isLandscapeOpened = false);
               }
 
               if (_isPageVisible && !_isPlayingReplay) {
                 _webController.loadRequest(Uri.parse(_tvUrl));
+                setState(() => _isLivePlaying = true);
               }
             });
           }
@@ -511,10 +611,61 @@ class _TvPageState extends State<TvPage> {
                               ),
                               builder: (context, player) => player,
                             )
-                          : WebViewWidget(controller: _webController),
+                          : Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: WebViewWidget(
+                                    controller: _webController,
+                                  ),
+                                ),
+                                // Bouton Play/Pause à GAUCHE
+                                Positioned(
+                                  bottom: 10,
+                                  left: 10,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.6,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: IconButton(
+                                      icon: Icon(
+                                        _isLivePlaying
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        color: Colors.white,
+                                        size: 28,
+                                      ),
+                                      onPressed: _toggleLivePlayPause,
+                                    ),
+                                  ),
+                                ),
+                                // Bouton Plein Écran à DROITE
+                                Positioned(
+                                  bottom: 10,
+                                  right: 10,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.6,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: IconButton(
+                                      icon: const Icon(
+                                        Icons.fullscreen_rounded,
+                                        color: Colors.white,
+                                        size: 28,
+                                      ),
+                                      onPressed: _openManualFullScreen,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                     ),
                   ),
-
                   if (_isPlayingReplay)
                     Container(
                       color: Colors.red.withValues(alpha: 0.1),
@@ -556,9 +707,7 @@ class _TvPageState extends State<TvPage> {
                         ],
                       ),
                     ),
-
                   const SizedBox(height: 15),
-
                   if (!_isLoadingProgrammes)
                     SizedBox(
                       height: 38,
@@ -603,9 +752,9 @@ class _TvPageState extends State<TvPage> {
                               ),
                               onSelected: (selected) {
                                 if (selected) {
-                                  setState(() {
-                                    _selectedProgrammeIndex = index;
-                                  });
+                                  setState(
+                                    () => _selectedProgrammeIndex = index,
+                                  );
                                   _fetchPlaylistVideos(
                                     _programmesDuJour[index]['playlistId'],
                                   );
@@ -617,9 +766,7 @@ class _TvPageState extends State<TvPage> {
                         },
                       ),
                     ),
-
                   const SizedBox(height: 15),
-
                   Expanded(
                     child: _isLoadingVideos
                         ? const Center(
@@ -691,7 +838,6 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
             style.innerHTML = 'video, iframe, object, embed { width: 100vw !important; height: 100vh !important; position: fixed !important; top: 0 !important; left: 0 !important; z-index: 999999 !important; }';
             document.head.appendChild(style);
           ''');
-
           _forceAutoPlayFullScreen();
         },
       ),
@@ -708,7 +854,6 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
           video.setAttribute('playsinline', 'true');
           video.setAttribute('webkit-playsinline', 'true');
           video.muted = false;
-          
           var playPromise = video.play();
           if (playPromise !== undefined) {
             playPromise.catch(function() {
@@ -730,8 +875,9 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
 
   void _safeExit() async {
     await _fullScreenController.loadRequest(Uri.parse("about:blank"));
+    // Correction ici : vérification du mounted natif avant le pop
     if (mounted) {
-      Navigator.pop(context);
+      Navigator.of(context).pop();
     }
   }
 
@@ -747,7 +893,10 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
 
     if (isPortrait) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Navigator.pop(context);
+        // Correction ici : vérification du mounted natif dans le callback
+        if (mounted) {
+          Navigator.of(context).maybePop();
+        }
       });
     }
 
@@ -866,6 +1015,7 @@ class TvPlaylistCard extends StatelessWidget {
 }
 
 /*import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -885,11 +1035,12 @@ class TvPage extends StatefulWidget {
   State<TvPage> createState() => _TvPageState();
 }
 
-class _TvPageState extends State<TvPage> {
+class _TvPageState extends State<TvPage> with WidgetsBindingObserver {
   late final WebViewController _webController;
   final String _tvUrl = dotenv.env['WALF_TV_URL'] ?? "";
 
   final ScrollController _programmesScrollController = ScrollController();
+  Timer? _grilleTimer;
 
   List<Map<String, dynamic>> _programmesDuJour = [];
   List<YoutubeVideo> _videos = [];
@@ -915,6 +1066,7 @@ class _TvPageState extends State<TvPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     late final PlatformWebViewControllerCreationParams params;
     if (WebViewPlatform.instance is WebKitWebViewPlatform) {
@@ -946,64 +1098,18 @@ class _TvPageState extends State<TvPage> {
     );
 
     _setupDynamicProgramming();
-  }
 
-  void _forceAutoPlay(WebViewController controller) {
-    controller.runJavaScript('''
-      function tryPlay() {
-        var videos = document.querySelectorAll('video');
-        videos.forEach(function(video) {
-          video.setAttribute('playsinline', 'true');
-          video.setAttribute('webkit-playsinline', 'true');
-          video.muted = false;
-          
-          var playPromise = video.play();
-          if (playPromise !== undefined) {
-            playPromise.catch(function(error) {
-              video.muted = true;
-              video.play();
-            });
-          }
-        });
-
-        var iframes = document.querySelectorAll('iframe');
-        iframes.forEach(function(iframe) {
-          iframe.setAttribute('playsinline', 'true');
-          iframe.setAttribute('webkit-playsinline', 'true');
-        });
-
-        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
-        if (playBtn) { playBtn.click(); }
+    _grilleTimer = Timer.periodic(const Duration(seconds: 60), (timer) {
+      if (mounted && _isPageVisible && !_isPlayingReplay) {
+        _checkAndUpdateCurrentProgramme();
       }
-      tryPlay();
-      setTimeout(tryPlay, 1000);
-      setTimeout(tryPlay, 2500);
-    ''');
-  }
-
-  void _scrollToSelectedProgramme(int index) {
-    if (!_programmesScrollController.hasClients || _programmesDuJour.isEmpty) {
-      return;
-    }
-
-    const double itemWidth = 120.0;
-    final double screenWidth = MediaQuery.of(context).size.width;
-    final double targetOffset =
-        (index * itemWidth) - (screenWidth / 2) + (itemWidth / 2);
-
-    final double maxScroll =
-        _programmesScrollController.position.maxScrollExtent;
-    final double safeOffset = targetOffset.clamp(0.0, maxScroll);
-
-    _programmesScrollController.animateTo(
-      safeOffset,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeInOut,
-    );
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _grilleTimer?.cancel();
     _programmesScrollController.dispose();
     _youtubeController?.dispose();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
@@ -1014,37 +1120,19 @@ class _TvPageState extends State<TvPage> {
     super.dispose();
   }
 
-  void _playVideo(String videoId, String title) {
-    _webController.loadRequest(Uri.parse("about:blank"));
-
-    if (_youtubeController == null) {
-      _youtubeController = YoutubePlayerController(
-        initialVideoId: videoId,
-        flags: const YoutubePlayerFlags(
-          autoPlay: true,
-          mute: false,
-          disableDragSeek: false,
-        ),
-      );
-    } else {
-      _youtubeController!.load(videoId);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _webController.loadRequest(Uri.parse("about:blank"));
+      _youtubeController?.pause();
+    } else if (state == AppLifecycleState.resumed && _isPageVisible) {
+      if (!_isPlayingReplay) {
+        _webController.loadRequest(Uri.parse(_tvUrl));
+      } else {
+        _youtubeController?.play();
+      }
     }
-
-    setState(() {
-      _isPlayingReplay = true;
-      _currentVideoTitle = title;
-    });
-  }
-
-  void _closeVideo() {
-    _youtubeController?.pause();
-    if (_isPageVisible) {
-      _webController.loadRequest(Uri.parse(_tvUrl));
-    }
-    setState(() {
-      _isPlayingReplay = false;
-      _currentVideoTitle = null;
-    });
   }
 
   void _setupDynamicProgramming() {
@@ -1221,7 +1309,6 @@ class _TvPageState extends State<TvPage> {
 
       if (_programmesDuJour.isNotEmpty) {
         _fetchPlaylistVideos(_programmesDuJour[indexEnCours]['playlistId']);
-
         WidgetsBinding.instance.addPostFrameCallback((_) {
           Future.delayed(const Duration(milliseconds: 400), () {
             _scrollToSelectedProgramme(indexEnCours);
@@ -1229,6 +1316,117 @@ class _TvPageState extends State<TvPage> {
         });
       }
     }
+  }
+
+  void _checkAndUpdateCurrentProgramme() {
+    if (_programmesDuJour.isEmpty) {
+      return;
+    }
+
+    final maintenant = DateTime.now().toUtc();
+    final minutesActuelles = (maintenant.hour * 60) + maintenant.minute;
+
+    int nouvelIndex = 0;
+    for (int i = 0; i < _programmesDuJour.length; i++) {
+      final prog = _programmesDuJour[i];
+      if (minutesActuelles >= (prog['start'] as int) &&
+          minutesActuelles < (prog['end'] as int)) {
+        nouvelIndex = i;
+        break;
+      }
+    }
+
+    if (nouvelIndex != _selectedProgrammeIndex) {
+      setState(() {
+        _selectedProgrammeIndex = nouvelIndex;
+      });
+      _fetchPlaylistVideos(_programmesDuJour[nouvelIndex]['playlistId']);
+      _scrollToSelectedProgramme(nouvelIndex);
+    }
+  }
+
+  void _forceAutoPlay(WebViewController controller) {
+    controller.runJavaScript('''
+      function tryPlay() {
+        var videos = document.querySelectorAll('video');
+        videos.forEach(function(video) {
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('webkit-playsinline', 'true');
+          video.muted = false;
+          var playPromise = video.play();
+          if (playPromise !== undefined) {
+            playPromise.catch(function() {
+              video.muted = true;
+              video.play();
+            });
+          }
+        });
+        var iframes = document.querySelectorAll('iframe');
+        iframes.forEach(function(iframe) {
+          iframe.setAttribute('playsinline', 'true');
+          iframe.setAttribute('webkit-playsinline', 'true');
+        });
+        var playBtn = document.querySelector('.play-button, .vjs-play-control, [aria-label="Play"], .vjs-big-play-button');
+        if (playBtn) {
+          playBtn.click();
+        }
+      }
+      tryPlay();
+      setTimeout(tryPlay, 1000);
+      setTimeout(tryPlay, 2500);
+    ''');
+  }
+
+  void _scrollToSelectedProgramme(int index) {
+    if (!_programmesScrollController.hasClients || _programmesDuJour.isEmpty) {
+      return;
+    }
+
+    const double itemWidth = 120.0;
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double targetOffset =
+        (index * itemWidth) - (screenWidth / 2) + (itemWidth / 2);
+    final double maxScroll =
+        _programmesScrollController.position.maxScrollExtent;
+
+    _programmesScrollController.animateTo(
+      targetOffset.clamp(0.0, maxScroll),
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  void _playVideo(String videoId, String title) {
+    _webController.loadRequest(Uri.parse("about:blank"));
+
+    if (_youtubeController == null) {
+      _youtubeController = YoutubePlayerController(
+        initialVideoId: videoId,
+        flags: const YoutubePlayerFlags(
+          autoPlay: true,
+          mute: false,
+          disableDragSeek: false,
+        ),
+      );
+    } else {
+      _youtubeController!.load(videoId);
+    }
+
+    setState(() {
+      _isPlayingReplay = true;
+      _currentVideoTitle = title;
+    });
+  }
+
+  void _closeVideo() {
+    _youtubeController?.pause();
+    if (_isPageVisible) {
+      _webController.loadRequest(Uri.parse(_tvUrl));
+    }
+    setState(() {
+      _isPlayingReplay = false;
+      _currentVideoTitle = null;
+    });
   }
 
   Future<void> _fetchPlaylistVideos(String playlistId) async {
@@ -1290,43 +1488,45 @@ class _TvPageState extends State<TvPage> {
       key: const Key('tv-page-visibility-key'),
       onVisibilityChanged: (visibilityInfo) {
         final visiblePercentage = visibilityInfo.visibleFraction * 100;
-        if (visiblePercentage > 50) {
+
+        if (visiblePercentage < 10) {
+          if (_isPageVisible) {
+            setState(() => _isPageVisible = false);
+            _webController.loadRequest(Uri.parse("about:blank"));
+            _youtubeController?.pause();
+          }
+        } else if (visiblePercentage > 80) {
           if (!_isPageVisible) {
-            _isPageVisible = true;
+            setState(() => _isPageVisible = true);
             if (!_isPlayingReplay) {
               _webController.loadRequest(Uri.parse(_tvUrl));
             } else {
               _youtubeController?.play();
             }
           }
-        } else {
-          if (_isPageVisible) {
-            _isPageVisible = false;
-            _webController.loadRequest(Uri.parse("about:blank"));
-            _youtubeController?.pause();
-          }
         }
       },
       child: OrientationBuilder(
         builder: (context, orientation) {
+          if (!_isPageVisible) {
+            return Scaffold(
+              backgroundColor: isDark ? const Color(0xFF111116) : Colors.white,
+              body: const SizedBox.shrink(),
+            );
+          }
+
+          // FIX: Protected context lifecycle inside Orientation updates
           if (orientation == Orientation.landscape &&
               !_isLandscapeOpened &&
-              !_isPlayingReplay &&
-              _isPageVisible) {
+              !_isPlayingReplay) {
             _isLandscapeOpened = true;
-
-            SystemChrome.setPreferredOrientations([
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]);
 
             WidgetsBinding.instance.addPostFrameCallback((_) async {
               await _webController.loadRequest(Uri.parse("about:blank"));
 
-              if (!context.mounted) {
-                return;
-              }
+              if (!context.mounted) return;
 
+              // Force direct layout routing safely
               await Navigator.of(context, rootNavigator: true).push(
                 MaterialPageRoute(
                   builder: (context) =>
@@ -1334,18 +1534,13 @@ class _TvPageState extends State<TvPage> {
                 ),
               );
 
-              // REINITIALISATION COMPLÈTE DU GESTIONNAIRE AVANT LE PORTRAIT
-              await SystemChrome.setPreferredOrientations(
-                DeviceOrientation.values,
-              );
+              // Reset to allow natural system handling upon target closure
               await SystemChrome.setPreferredOrientations([
                 DeviceOrientation.portraitUp,
               ]);
 
               if (mounted) {
-                setState(() {
-                  _isLandscapeOpened = false;
-                });
+                setState(() => _isLandscapeOpened = false);
               }
 
               if (_isPageVisible && !_isPlayingReplay) {
@@ -1375,7 +1570,6 @@ class _TvPageState extends State<TvPage> {
                           : WebViewWidget(controller: _webController),
                     ),
                   ),
-
                   if (_isPlayingReplay)
                     Container(
                       color: Colors.red.withValues(alpha: 0.1),
@@ -1417,9 +1611,7 @@ class _TvPageState extends State<TvPage> {
                         ],
                       ),
                     ),
-
                   const SizedBox(height: 15),
-
                   if (!_isLoadingProgrammes)
                     SizedBox(
                       height: 38,
@@ -1464,9 +1656,9 @@ class _TvPageState extends State<TvPage> {
                               ),
                               onSelected: (selected) {
                                 if (selected) {
-                                  setState(() {
-                                    _selectedProgrammeIndex = index;
-                                  });
+                                  setState(
+                                    () => _selectedProgrammeIndex = index,
+                                  );
                                   _fetchPlaylistVideos(
                                     _programmesDuJour[index]['playlistId'],
                                   );
@@ -1478,9 +1670,7 @@ class _TvPageState extends State<TvPage> {
                         },
                       ),
                     ),
-
                   const SizedBox(height: 15),
-
                   Expanded(
                     child: _isLoadingVideos
                         ? const Center(
@@ -1552,7 +1742,6 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
             style.innerHTML = 'video, iframe, object, embed { width: 100vw !important; height: 100vh !important; position: fixed !important; top: 0 !important; left: 0 !important; z-index: 999999 !important; }';
             document.head.appendChild(style);
           ''');
-
           _forceAutoPlayFullScreen();
         },
       ),
@@ -1569,7 +1758,6 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
           video.setAttribute('playsinline', 'true');
           video.setAttribute('webkit-playsinline', 'true');
           video.muted = false;
-          
           var playPromise = video.play();
           if (playPromise !== undefined) {
             playPromise.catch(function() {
@@ -1598,13 +1786,7 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
 
   @override
   void dispose() {
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-
-    SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.manual,
-      overlays: SystemUiOverlay.values,
-    );
+    // Rely on the parent widget to reset orientations cleanly on pop callback
     super.dispose();
   }
 
@@ -1613,9 +1795,12 @@ class _DirectTvFullScreenState extends State<_DirectTvFullScreen> {
     final isPortrait =
         MediaQuery.of(context).orientation == Orientation.portrait;
 
+    // FIX: Moved the auto-pop loop trigger out of direct layout building execution context
     if (isPortrait) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Navigator.pop(context);
+        if (mounted) {
+          Navigator.maybePop(context);
+        }
       });
     }
 
@@ -1731,4 +1916,5 @@ class TvPlaylistCard extends StatelessWidget {
       ),
     );
   }
-}*/
+}
+*/
