@@ -40,7 +40,7 @@ class _NewsPageState extends State<NewsPage>
 
   @override
   Widget build(BuildContext context) {
-    super.build(context); // Obligatoire pour le KeepAlive
+    super.build(context);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -49,7 +49,6 @@ class _NewsPageState extends State<NewsPage>
           ? const Center(child: CircularProgressIndicator.adaptive())
           : Column(
               children: [
-                // Barre horizontale des onglets (ChoiceChips)
                 Container(
                   height: 50,
                   margin: const EdgeInsets.symmetric(vertical: 8),
@@ -314,7 +313,9 @@ class _NewsTabContentState extends State<NewsTabContent>
                     article.excerpt
                         .replaceAll(RegExp(r'<[^>]*>|&[^;]+;'), '')
                         .replaceAll('’', "'")
-                        .replaceAll('‘', "'"),
+                        .replaceAll('‘', "'")
+                        .replaceAll('&rsquo;', "'")
+                        .replaceAll('&#8217;', "'"),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

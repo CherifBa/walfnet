@@ -33,11 +33,10 @@ class _RadioPageState extends State<RadioPage>
 
   int _selectedPlaylistIndex = 0;
 
-  // VARIABLES POUR LA GESTION DU LECTEUR YOUTUBE EN SUPERPOSITION
   String? _currentVideoId;
   String? _currentVideoTitle;
   bool _isShowingPlayerPage = false;
-  bool _wasRadioPlayingBeforeVideo = false; // Mémorise si la radio tournait
+  bool _wasRadioPlayingBeforeVideo = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -449,7 +448,6 @@ class _RadioPageState extends State<RadioPage>
   }
 }
 
-// LE LECTEUR PLEIN ÉCRAN EN SUPERPOSITION POUR LES REPLAYS DE LA RADIO
 class _InternalRadioVideoPlayerScreen extends StatefulWidget {
   final String videoId;
   final String title;
@@ -636,8 +634,7 @@ class PlaylistCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return GestureDetector(
-      onTap:
-          onTap, // Modifié pour utiliser la fonction interne au lieu de url_launcher
+      onTap: onTap,
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 16, top: 5),

@@ -11,8 +11,7 @@ class ArticleDetailPage extends StatelessWidget {
   const ArticleDetailPage({super.key, required this.article});
 
   void _shareArticle(BuildContext context, String platform) {
-    // MODIFICATION : On partage l'URL de l'article (ex: article.link) à la place de l'extrait
-    // Si votre modèle utilise un autre nom (comme article.url), remplacez .link par votre variable.
+  
     final String articleUrl = article.link;
     final String shareText =
         "${article.title}\n\nLire l'article complet ici : $articleUrl";
@@ -23,8 +22,6 @@ class ArticleDetailPage extends StatelessWidget {
         const SnackBar(content: Text("Lien copié dans le presse-papiers !")),
       );
     } else {
-      // Pour le bouton Partager natif, on envoie directement l'URL.
-      // Les OS modernes se chargent de récupérer le titre et l'image depuis le site web.
       Share.share(shareText);
     }
   }
